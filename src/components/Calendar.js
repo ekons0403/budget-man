@@ -11,7 +11,10 @@ import { getTransactionsByMonth } from '../services/transactionService';
 
 const BLUE = '#2878E8';
 
-export default function Calendar({ refreshKey = 0 }) {
+export default function Calendar({
+  refreshKey = 0,
+  onSelectDate,
+}) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -20,32 +23,42 @@ export default function Calendar({ refreshKey = 0 }) {
   const month = currentDate.getMonth();
   const today = new Date();
 
-  // 해당 월 거래 내역 불러오기
   useEffect(() => {
+    let active = true;
+
     const fetchTransactions = async () => {
       try {
         setLoading(true);
 
         const data = await getTransactionsByMonth(year, month);
 
-        setTransactions(data || []);
+        if (active) {
+          setTransactions(data || []);
+        }
       } catch (error) {
         console.error('거래 내역 조회 실패:', error.message);
-        setTransactions([]);
+
+        if (active) {
+          setTransactions([]);
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
     fetchTransactions();
+
+    return () => {
+      active = false;
+    };
   }, [year, month, refreshKey]);
 
-  // 월 변경
   const changeMonth = (amount) => {
     setCurrentDate(new Date(year, month + amount, 1));
   };
 
-  // 달력 날짜 생성
   const getCalendarDays = () => {
     const firstDay = new Date(year, month, 1).getDay();
     const lastDate = new Date(year, month + 1, 0).getDate();
@@ -67,7 +80,6 @@ export default function Calendar({ refreshKey = 0 }) {
     return days;
   };
 
-  // 특정 날짜의 수입과 지출 합계
   const getDailyAmounts = (day) => {
     const date =
       `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -147,8 +159,18 @@ export default function Calendar({ refreshKey = 0 }) {
             ? getDailyAmounts(day)
             : { income: 0, expense: 0 };
 
+          const date = day !== null
+            ? `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+            : null;
+
           return (
-            <View key={index} style={styles.dayCell}>
+            <TouchableOpacity
+              key={index}
+              activeOpacity={0.7}
+              disabled={day === null}
+              onPress={() => onSelectDate?.(date)}
+              style={styles.dayCell}
+            >
               {day !== null && (
                 <>
                   <View
@@ -192,7 +214,7 @@ export default function Calendar({ refreshKey = 0 }) {
                   </View>
                 </>
               )}
-            </View>
+            </TouchableOpacity>
           );
         })}
       </View>

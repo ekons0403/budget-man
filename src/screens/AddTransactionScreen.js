@@ -28,25 +28,19 @@ const getToday = () => {
   return `${year}-${month}-${day}`;
 };
 
-const isValidDate = (value) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-
-  const date = new Date(`${value}T00:00:00`);
-
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.getFullYear() === Number(value.slice(0, 4)) &&
-    date.getMonth() + 1 === Number(value.slice(5, 7)) &&
-    date.getDate() === Number(value.slice(8, 10))
-  );
-};
-
-export default function AddTransactionScreen({ onClose, onSaved }) {
+export default function AddTransactionScreen({
+  onClose,
+  onSaved,
+  initialDate,
+}) {
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
   const [memo, setMemo] = useState('');
-  const [transactionDate, setTransactionDate] = useState(getToday());
+
+  // 선택한 날짜 자동 적용
+  const [transactionDate] = useState(initialDate || getToday());
+
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
@@ -72,12 +66,6 @@ export default function AddTransactionScreen({ onClose, onSaved }) {
       return;
     }
 
-    if (!isValidDate(transactionDate)) {
-      setMessage('올바른 날짜를 입력해 주세요. (YYYY-MM-DD)');
-      setMessageType('error');
-      return;
-    }
-
     setLoading(true);
     setMessage('');
 
@@ -94,7 +82,7 @@ export default function AddTransactionScreen({ onClose, onSaved }) {
         throw new Error('저장 결과를 확인할 수 없습니다.');
       }
 
-      setMessage('저장되었습니다! 메인 화면으로 이동합니다.');
+      setMessage('저장되었습니다!');
       setMessageType('success');
 
       onSaved?.();
@@ -199,16 +187,6 @@ export default function AddTransactionScreen({ onClose, onSaved }) {
           </TouchableOpacity>
         ))}
       </View>
-
-      <Text style={styles.sectionTitle}>날짜</Text>
-
-      <TextInput
-        style={styles.input}
-        value={transactionDate}
-        onChangeText={setTransactionDate}
-        placeholder="YYYY-MM-DD"
-        autoCapitalize="none"
-      />
 
       <Text style={styles.sectionTitle}>메모</Text>
 

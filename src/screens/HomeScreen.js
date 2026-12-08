@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import {
   View,
@@ -9,26 +8,14 @@ import {
 } from 'react-native';
 
 import Calendar from '../components/Calendar';
-import AddTransactionScreen from './AddTransactionScreen';
+import TransactionDetailModal from './TransactionDetailModal';
 
 const BLUE = '#2878E8';
 
 export default function HomeScreen({ onLogout }) {
-  const [showAddScreen, setShowAddScreen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  // 거래 등록 화면
-  if (showAddScreen) {
-    return (
-      <AddTransactionScreen
-        onClose={() => setShowAddScreen(false)}
-        onSaved={() => {
-          setShowAddScreen(false);
-          setRefreshKey((prev) => prev + 1);
-        }}
-      />
-    );
-  }
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [showDetailModal, setShowDetailModal] = useState(false);
 
   return (
     <View style={styles.container}>
@@ -48,18 +35,22 @@ export default function HomeScreen({ onLogout }) {
         </TouchableOpacity>
       </View>
 
-      <Calendar refreshKey={refreshKey} />
+      <Calendar
+        refreshKey={refreshKey}
+        onSelectDate={(date) => {
+          setSelectedDate(date);
+          setShowDetailModal(true);
+        }}
+      />
 
-      <View style={styles.bottomArea}>
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={() => setShowAddScreen(true)}
-        >
-          <Text style={styles.addButtonText}>
-            + 수입 · 지출 등록
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <TransactionDetailModal
+        visible={showDetailModal}
+        date={selectedDate}
+        onClose={() => setShowDetailModal(false)}
+        onTransactionsChanged={() => {
+          setRefreshKey((prev) => prev + 1);
+        }}
+      />
     </View>
   );
 }
@@ -97,27 +88,5 @@ const styles = StyleSheet.create({
     color: BLUE,
     fontSize: 13,
     fontWeight: '600',
-  },
-  bottomArea: {
-    height: 95,
-    borderTopWidth: 1,
-    borderTopColor: '#EDF1F7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 22,
-  },
-  addButton: {
-    width: '100%',
-    height: 52,
-    backgroundColor: BLUE,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  addButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: 'bold',
   },
 });
