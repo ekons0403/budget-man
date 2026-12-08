@@ -17,7 +17,7 @@ export const addTransaction = async ({
   if (userError) throw userError;
 
   if (!user) {
-    throw new Error('로그인 정보를 확인할 수 없습니다. 다시 로그인해 주세요.');
+    throw new Error('로그인이 필요합니다.');
   }
 
   const { data, error } = await supabase
@@ -40,7 +40,7 @@ export const addTransaction = async ({
   return data;
 };
 
-// 거래 내역 조회
+// 특정 날짜 거래 내역 조회
 export const getTransactions = async (date) => {
   const {
     data: { user },
@@ -48,16 +48,43 @@ export const getTransactions = async (date) => {
   } = await supabase.auth.getUser();
 
   if (userError) throw userError;
-
-  if (!user) {
-    throw new Error('로그인이 필요합니다.');
-  }
+  if (!user) throw new Error('로그인이 필요합니다.');
 
   const { data, error } = await supabase
     .from('transactions')
     .select('*')
     .eq('user_id', user.id)
     .eq('transaction_date', date)
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+
+  return data;
+};
+
+// 특정 월 거래 내역 조회
+export const getTransactionsByMonth = async (year, month) => {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError) throw userError;
+  if (!user) throw new Error('로그인이 필요합니다.');
+
+  const firstDay = `${year}-${String(month + 1).padStart(2, '0')}-01`;
+
+  const lastDate = new Date(year, month + 1, 0).getDate();
+
+  const lastDay =
+    `${year}-${String(month + 1).padStart(2, '0')}-${String(lastDate).padStart(2, '0')}`;
+
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .eq('user_id', user.id)
+    .gte('transaction_date', firstDay)
+    .lte('transaction_date', lastDay)
     .order('created_at', { ascending: false });
 
   if (error) throw error;

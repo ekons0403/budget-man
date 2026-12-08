@@ -15,13 +15,17 @@ const BLUE = '#2878E8';
 
 export default function HomeScreen({ onLogout }) {
   const [showAddScreen, setShowAddScreen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  // 거래 등록 화면 표시
+  // 거래 등록 화면
   if (showAddScreen) {
     return (
       <AddTransactionScreen
         onClose={() => setShowAddScreen(false)}
-        onSaved={() => setShowAddScreen(false)}
+        onSaved={() => {
+          setShowAddScreen(false);
+          setRefreshKey((prev) => prev + 1);
+        }}
       />
     );
   }
@@ -44,7 +48,7 @@ export default function HomeScreen({ onLogout }) {
         </TouchableOpacity>
       </View>
 
-      <Calendar />
+      <Calendar refreshKey={refreshKey} />
 
       <View style={styles.bottomArea}>
         <TouchableOpacity

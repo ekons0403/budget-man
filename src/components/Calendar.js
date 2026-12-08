@@ -1,4 +1,5 @@
-import { useState } from 'react';
+
+import { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,21 +7,45 @@ import {
   StyleSheet,
 } from 'react-native';
 
+import { getTransactionsByMonth } from '../services/transactionService';
+
 const BLUE = '#2878E8';
 
-export default function Calendar() {
+export default function Calendar({ refreshKey = 0 }) {
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [transactions, setTransactions] = useState([]);
+  const [loading, setLoading] = useState(false);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const today = new Date();
 
+  // 해당 월 거래 내역 불러오기
+  useEffect(() => {
+    const fetchTransactions = async () => {
+      try {
+        setLoading(true);
+
+        const data = await getTransactionsByMonth(year, month);
+
+        setTransactions(data || []);
+      } catch (error) {
+        console.error('거래 내역 조회 실패:', error.message);
+        setTransactions([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTransactions();
+  }, [year, month, refreshKey]);
+
+  // 월 변경
   const changeMonth = (amount) => {
-    setCurrentDate(
-      new Date(year, month + amount, 1)
-    );
+    setCurrentDate(new Date(year, month + amount, 1));
   };
 
+  // 달력 날짜 생성
   const getCalendarDays = () => {
     const firstDay = new Date(year, month, 1).getDay();
     const lastDate = new Date(year, month + 1, 0).getDate();
@@ -40,6 +65,38 @@ export default function Calendar() {
     }
 
     return days;
+  };
+
+  // 특정 날짜의 수입과 지출 합계
+  const getDailyAmounts = (day) => {
+    const date =
+      `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+    const dailyTransactions = transactions.filter(
+      (item) => item.transaction_date === date
+    );
+
+    const income = dailyTransactions
+      .filter((item) => item.type === 'income')
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+
+    const expense = dailyTransactions
+      .filter((item) => item.type === 'expense')
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+
+    return { income, expense };
+  };
+
+  const formatAmount = (amount) => {
+    if (amount >= 100000000) {
+      return `${(amount / 100000000).toFixed(1)}억`;
+    }
+
+    if (amount >= 10000) {
+      return `${Math.floor(amount / 10000)}만`;
+    }
+
+    return amount.toLocaleString('ko-KR');
   };
 
   const calendarDays = getCalendarDays();
@@ -86,31 +143,65 @@ export default function Calendar() {
             month === today.getMonth() &&
             day === today.getDate();
 
+          const amounts = day !== null
+            ? getDailyAmounts(day)
+            : { income: 0, expense: 0 };
+
           return (
             <View key={index} style={styles.dayCell}>
               {day !== null && (
-                <View
-                  style={[
-                    styles.dateCircle,
-                    isToday && styles.todayCircle,
-                  ]}
-                >
-                  <Text
+                <>
+                  <View
                     style={[
-                      styles.dateText,
-                      index % 7 === 0 && styles.sunday,
-                      index % 7 === 6 && styles.saturday,
-                      isToday && styles.todayText,
+                      styles.dateCircle,
+                      isToday && styles.todayCircle,
                     ]}
                   >
-                    {day}
-                  </Text>
-                </View>
+                    <Text
+                      style={[
+                        styles.dateText,
+                        index % 7 === 0 && styles.sunday,
+                        index % 7 === 6 && styles.saturday,
+                        isToday && styles.todayText,
+                      ]}
+                    >
+                      {day}
+                    </Text>
+                  </View>
+
+                  <View style={styles.amountContainer}>
+                    {amounts.income > 0 && (
+                      <Text
+                        style={styles.incomeText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        +{formatAmount(amounts.income)}
+                      </Text>
+                    )}
+
+                    {amounts.expense > 0 && (
+                      <Text
+                        style={styles.expenseText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                      >
+                        -{formatAmount(amounts.expense)}
+                      </Text>
+                    )}
+                  </View>
+                </>
               )}
             </View>
           );
         })}
       </View>
+
+      {loading && (
+        <Text style={styles.loadingText}>
+          거래 내역 불러오는 중...
+        </Text>
+      )}
     </View>
   );
 }
@@ -124,7 +215,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#EDF1F7',
-    paddingHorizontal: 10,
+    paddingHorizontal: 6,
     paddingTop: 12,
   },
   monthHeader: {
@@ -174,19 +265,19 @@ const styles = StyleSheet.create({
   dayCell: {
     width: '14.2857%',
     height: '16.666%',
-    minHeight: 43,
+    minHeight: 65,
     alignItems: 'center',
-    paddingTop: 8,
+    paddingTop: 5,
   },
   dateCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
   },
   dateText: {
-    fontSize: 14,
+    fontSize: 13,
     color: '#263449',
   },
   sunday: {
@@ -201,5 +292,27 @@ const styles = StyleSheet.create({
   todayText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
+  },
+  amountContainer: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: 1,
+    marginTop: 2,
+  },
+  incomeText: {
+    fontSize: 9,
+    color: '#16A34A',
+    fontWeight: '600',
+  },
+  expenseText: {
+    fontSize: 9,
+    color: '#DC2626',
+    fontWeight: '600',
+  },
+  loadingText: {
+    textAlign: 'center',
+    color: '#8994A5',
+    fontSize: 11,
+    paddingVertical: 5,
   },
 });
