@@ -1,3 +1,4 @@
+
 import { useState } from 'react';
 import {
   View,
@@ -9,22 +10,66 @@ import {
 
 import Calendar from '../components/Calendar';
 import TransactionDetailModal from './TransactionDetailModal';
+import AssetsScreen from './AssetsScreen';
 
 const BLUE = '#2878E8';
+
+const TABS = [
+  { id: 'calendar', icon: '▦', label: '달력' },
+  { id: 'assets', icon: '₩', label: '나의 자산' },
+  { id: 'settings', icon: '⚙', label: '환경설정' },
+];
 
 export default function HomeScreen({ onLogout }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedDate, setSelectedDate] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+  const [selectedTab, setSelectedTab] = useState('calendar');
+
+  const getSubtitle = () => {
+    if (selectedTab === 'calendar') return '나의 가계부';
+    if (selectedTab === 'assets') return '나의 자산';
+    return '앱 환경설정';
+  };
+
+  const renderContent = () => {
+    if (selectedTab === 'calendar') {
+      return (
+        <Calendar
+          refreshKey={refreshKey}
+          onSelectDate={(date) => {
+            setSelectedDate(date);
+            setShowDetailModal(true);
+          }}
+        />
+      );
+    }
+
+    if (selectedTab === 'assets') {
+      return <AssetsScreen />;
+    }
+
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.emptyIcon}>⚙</Text>
+        <Text style={styles.emptyTitle}>환경설정</Text>
+        <Text style={styles.emptyDescription}>
+          계정 및 앱 설정을 관리할 수 있는 화면입니다.
+        </Text>
+        <Text style={styles.comingSoon}>준비 중입니다.</Text>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
+      {/* 상단 헤더 */}
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>budget-man</Text>
-          <Text style={styles.subtitle}>나의 가계부</Text>
+          <Text style={styles.subtitle}>{getSubtitle()}</Text>
         </View>
 
         <TouchableOpacity
@@ -35,16 +80,51 @@ export default function HomeScreen({ onLogout }) {
         </TouchableOpacity>
       </View>
 
-      <Calendar
-        refreshKey={refreshKey}
-        onSelectDate={(date) => {
-          setSelectedDate(date);
-          setShowDetailModal(true);
-        }}
-      />
+      {/* 화면 내용 */}
+      <View style={styles.content}>
+        {renderContent()}
+      </View>
 
+      {/* 하단 메뉴 */}
+      <View style={styles.tabBar}>
+        {TABS.map((tab) => {
+          const isActive = selectedTab === tab.id;
+
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              style={styles.tabButton}
+              onPress={() => {
+                setSelectedTab(tab.id);
+                setShowDetailModal(false);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={[
+                  styles.tabIcon,
+                  isActive && styles.activeTabText,
+                ]}
+              >
+                {tab.icon}
+              </Text>
+
+              <Text
+                style={[
+                  styles.tabLabel,
+                  isActive && styles.activeTabText,
+                ]}
+              >
+                {tab.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* 날짜별 거래 내역 팝업 */}
       <TransactionDetailModal
-        visible={showDetailModal}
+        visible={showDetailModal && selectedTab === 'calendar'}
         date={selectedDate}
         onClose={() => setShowDetailModal(false)}
         onTransactionsChanged={() => {
@@ -87,6 +167,64 @@ const styles = StyleSheet.create({
   logoutText: {
     color: BLUE,
     fontSize: 13,
+    fontWeight: '600',
+  },
+  content: {
+    flex: 1,
+  },
+  tabBar: {
+    height: 68,
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E9EDF3',
+    paddingBottom: 5,
+  },
+  tabButton: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+  },
+  tabIcon: {
+    fontSize: 23,
+    color: '#8994A5',
+  },
+  tabLabel: {
+    fontSize: 12,
+    color: '#8994A5',
+    fontWeight: '500',
+  },
+  activeTabText: {
+    color: BLUE,
+    fontWeight: 'bold',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 25,
+  },
+  emptyIcon: {
+    fontSize: 48,
+    color: BLUE,
+    marginBottom: 15,
+  },
+  emptyTitle: {
+    fontSize: 21,
+    fontWeight: 'bold',
+    color: '#263449',
+    marginBottom: 10,
+  },
+  emptyDescription: {
+    fontSize: 14,
+    color: '#8994A5',
+    textAlign: 'center',
+  },
+  comingSoon: {
+    fontSize: 13,
+    color: BLUE,
+    marginTop: 15,
     fontWeight: '600',
   },
 });
