@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { getAssets } from '../services/assetService';
+import {
+  getAssets,
+  deleteAsset,
+} from '../services/assetService';
 import AddAssetScreen from './AddAssetScreen';
 
 const BLUE = '#2878E8';
@@ -39,8 +42,13 @@ export default function AssetsScreen() {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingAsset, setEditingAsset] = useState(null);
 
-  // 화면 크기에 따라 그래프 크기 조절
+  // 삭제 확인 팝업 상태
+  const [deletingAsset, setDeletingAsset] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
   const chartSize = Math.min(Math.max(width - 80, 260), 420);
   const strokeWidth = Math.max(28, chartSize * 0.105);
   const radius = (chartSize - strokeWidth) / 2;
@@ -50,6 +58,7 @@ export default function AssetsScreen() {
     loadAssets();
   }, []);
 
+  // 자산 목록 불러오기
   const loadAssets = async () => {
     try {
       setLoading(true);
@@ -60,6 +69,62 @@ export default function AssetsScreen() {
       Alert.alert('자산 조회 실패', error.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // 자산 수정 팝업 열기
+  const openEditModal = (item) => {
+    setEditingAsset(item);
+    setShowAddModal(true);
+  };
+
+  // 자산 추가 팝업 열기
+  const openAddModal = () => {
+    setEditingAsset(null);
+    setShowAddModal(true);
+  };
+
+  // 팝업 닫기
+  const closeModal = () => {
+    setShowAddModal(false);
+    setEditingAsset(null);
+  };
+
+  // 삭제 확인 팝업 열기
+  const handleDeleteAsset = (item) => {
+    setDeletingAsset(item);
+    setDeleteError('');
+  };
+
+  // 삭제 팝업 닫기
+  const closeDeleteModal = () => {
+    if (deleting) return;
+    setDeletingAsset(null);
+    setDeleteError('');
+  };
+
+  // 자산 삭제 실행
+  const confirmDeleteAsset = async () => {
+    if (!deletingAsset || deleting) return;
+
+    try {
+      setDeleting(true);
+      setDeleteError('');
+
+      await deleteAsset(deletingAsset.id);
+
+      setAssets((prev) =>
+        prev.filter((item) => item.id !== deletingAsset.id)
+      );
+
+      setDeletingAsset(null);
+    } catch (error) {
+      console.error('자산 삭제 실패:', error);
+      setDeleteError(
+        error.message || '자산 삭제 중 오류가 발생했습니다.'
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -250,7 +315,7 @@ export default function AssetsScreen() {
 
                 <TouchableOpacity
                   style={styles.addButton}
-                  onPress={() => setShowAddModal(true)}
+                  onPress={openAddModal}
                   activeOpacity={0.8}
                 >
                   <Text style={styles.addButtonText}>
@@ -389,11 +454,33 @@ export default function AssetsScreen() {
                             <Text style={styles.assetSubtitle}>
                               {item.institution || info.label}
                             </Text>
+
+                            <Text style={styles.assetAmount}>
+                              {formatMoney(item.amount)}
+                            </Text>
                           </View>
 
-                          <Text style={styles.assetAmount}>
-                            {formatMoney(item.amount)}
-                          </Text>
+                          <View style={styles.assetActions}>
+                            <TouchableOpacity
+                              style={styles.editButton}
+                              onPress={() => openEditModal(item)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={styles.editButtonText}>
+                                수정
+                              </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              style={styles.deleteButton}
+                              onPress={() => handleDeleteAsset(item)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={styles.deleteButtonText}>
+                                삭제
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
                       </View>
                     );
@@ -405,20 +492,84 @@ export default function AssetsScreen() {
         )}
       </ScrollView>
 
-      {/* 자산 추가 화면 */}
+      {/* 자산 추가 / 수정 팝업 */}
       <Modal
         visible={showAddModal}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        onRequestClose={() => setShowAddModal(false)}
+        transparent={true}
+        animationType="fade"
+        statusBarTranslucent={true}
+        onRequestClose={closeModal}
       >
-        <AddAssetScreen
-          onClose={() => setShowAddModal(false)}
-          onSaved={() => {
-            setShowAddModal(false);
-            loadAssets();
-          }}
-        />
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <AddAssetScreen
+              key={editingAsset?.id || 'new'}
+              editAsset={editingAsset}
+              onClose={closeModal}
+              onSaved={loadAssets}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      {/* 자산 삭제 확인 팝업 */}
+      <Modal
+        visible={!!deletingAsset}
+        transparent={true}
+        animationType="fade"
+        statusBarTranslucent={true}
+        onRequestClose={closeDeleteModal}
+      >
+        <View style={styles.deleteModalOverlay}>
+          <View style={styles.deleteModalCard}>
+            <View style={styles.deleteModalIcon}>
+              <Text style={styles.deleteModalIconText}>!</Text>
+            </View>
+
+            <Text style={styles.deleteModalTitle}>
+              자산을 삭제할까요?
+            </Text>
+
+            <Text style={styles.deleteModalDescription}>
+              "{deletingAsset?.name}" 자산을 삭제합니다.
+              {'\n'}
+              삭제한 자산은 복구할 수 없습니다.
+            </Text>
+
+            {deleteError ? (
+              <Text style={styles.deleteErrorText}>
+                {deleteError}
+              </Text>
+            ) : null}
+
+            <View style={styles.deleteModalActions}>
+              <TouchableOpacity
+                style={styles.deleteCancelButton}
+                onPress={closeDeleteModal}
+                disabled={deleting}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.deleteCancelText}>취소</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.deleteConfirmButton,
+                  deleting && styles.deleteConfirmButtonDisabled,
+                ]}
+                onPress={confirmDeleteAsset}
+                disabled={deleting}
+                activeOpacity={0.8}
+              >
+                {deleting ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.deleteConfirmText}>삭제하기</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -627,10 +778,6 @@ const styles = StyleSheet.create({
   },
 
   // 개별 자산
-  assetCount: {
-    fontSize: 12,
-    color: '#8994A5',
-  },
   assetRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -648,6 +795,7 @@ const styles = StyleSheet.create({
   },
   assetInfo: {
     flex: 1,
+    minWidth: 0,
     marginLeft: 12,
   },
   assetName: {
@@ -661,9 +809,42 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   assetAmount: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#263449',
+    marginTop: 5,
+  },
+  assetActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+    gap: 6,
+  },
+  editButton: {
+    backgroundColor: '#EAF2FF',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  editButtonText: {
+    color: BLUE,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  deleteButton: {
+    backgroundColor: '#FFF0F0',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  deleteButtonText: {
+    color: '#E05252',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  assetCount: {
+    fontSize: 12,
+    color: '#8994A5',
   },
 
   // 빈 화면
@@ -701,5 +882,107 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#8994A5',
     marginTop: 12,
+  },
+
+  // 자산 추가 / 수정 팝업
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 480,
+    height: '85%',
+    maxHeight: 720,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    overflow: 'hidden',
+  },
+
+  // 삭제 확인 팝업
+  deleteModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  deleteModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 25,
+    alignItems: 'center',
+  },
+  deleteModalIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFF0F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 17,
+  },
+  deleteModalIconText: {
+    fontSize: 27,
+    fontWeight: '800',
+    color: '#E05252',
+  },
+  deleteModalTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#263449',
+  },
+  deleteModalDescription: {
+    fontSize: 13,
+    lineHeight: 21,
+    color: '#8994A5',
+    textAlign: 'center',
+    marginTop: 12,
+  },
+  deleteErrorText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#E05252',
+    textAlign: 'center',
+    marginTop: 13,
+  },
+  deleteModalActions: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+    marginTop: 25,
+  },
+  deleteCancelButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 11,
+    backgroundColor: '#F1F3F7',
+    alignItems: 'center',
+  },
+  deleteCancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#657184',
+  },
+  deleteConfirmButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 11,
+    backgroundColor: '#E05252',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmButtonDisabled: {
+    opacity: 0.65,
+  },
+  deleteConfirmText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

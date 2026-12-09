@@ -2,446 +2,380 @@ import { useEffect, useState } from 'react';
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
+  ScrollView,
   StyleSheet,
   ActivityIndicator,
-  ScrollView,
-  Modal,
   Alert,
+  SafeAreaView,
 } from 'react-native';
 
-import { getTransactionsByMonth } from '../services/transactionService';
-import { getAssets } from '../services/assetService';
-import AddAssetScreen from './AddAssetScreen';
+import { addAsset, updateAsset } from '../services/assetService';
 
 const BLUE = '#2878E8';
 
-const ASSET_TYPE_LABELS = {
-  cash: '현금',
-  bank: '입출금 통장',
-  savings: '적금',
-  deposit: '예금',
-  stock: '주식 / ETF',
-  pension: '연금',
-  real_estate: '부동산',
-  other: '기타 자산',
-};
+const ASSET_TYPES = [
+  { id: 'cash', label: '현금', icon: '💵' },
+  { id: 'bank', label: '입출금 통장', icon: '🏦' },
+  { id: 'savings', label: '적금', icon: '🐷' },
+  { id: 'deposit', label: '예금', icon: '💰' },
+  { id: 'stock', label: '주식 / ETF', icon: '📈' },
+  { id: 'pension', label: '연금', icon: '🛡️' },
+  { id: 'real_estate', label: '부동산', icon: '🏠' },
+  { id: 'other', label: '기타 자산', icon: '📦' },
+];
 
-export default function AssetsScreen() {
-  const [currentDate, setCurrentDate] = useState(new Date());
+export default function AddAssetScreen({
+  onClose,
+  onSaved,
+  editAsset = null,
+}) {
+  const isEditMode = !!editAsset;
 
-  const [income, setIncome] = useState(0);
-  const [expense, setExpense] = useState(0);
-
-  const [assets, setAssets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showAddModal, setShowAddModal] = useState(false);
-
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth();
-
-  useEffect(() => {
-    loadTransactions();
-  }, [currentDate]);
+  const [name, setName] = useState('');
+  const [type, setType] = useState('cash');
+  const [institution, setInstitution] = useState('');
+  const [amount, setAmount] = useState('');
+  const [memo, setMemo] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadAssets();
-  }, []);
-
-  // 월별 거래 내역 조회
-  const loadTransactions = async () => {
-    try {
-      const transactions = await getTransactionsByMonth(year, month);
-
-      const totalIncome = transactions
-        .filter((item) => item.type === 'income')
-        .reduce((sum, item) => sum + Number(item.amount), 0);
-
-      const totalExpense = transactions
-        .filter((item) => item.type === 'expense')
-        .reduce((sum, item) => sum + Number(item.amount), 0);
-
-      setIncome(totalIncome);
-      setExpense(totalExpense);
-    } catch (error) {
-      console.error('거래 내역 조회 실패:', error.message);
+    if (editAsset) {
+      setName(editAsset.name || '');
+      setType(editAsset.type || 'cash');
+      setInstitution(editAsset.institution || '');
+      setAmount(
+        Number(editAsset.amount || 0).toLocaleString('ko-KR')
+      );
+      setMemo(editAsset.memo || '');
     }
+  }, [editAsset]);
+
+  const handleAmountChange = (value) => {
+    const numericValue = value.replace(/[^0-9]/g, '');
+
+    if (!numericValue) {
+      setAmount('');
+      return;
+    }
+
+    setAmount(Number(numericValue).toLocaleString('ko-KR'));
   };
 
-  // 전체 자산 조회
-  const loadAssets = async () => {
-    try {
-      setLoading(true);
+  const handleSave = async () => {
+    const numericAmount = Number(amount.replace(/,/g, ''));
 
-      const data = await getAssets();
-      setAssets(data);
+    if (!name.trim()) {
+      Alert.alert('확인', '자산 이름을 입력해 주세요.');
+      return;
+    }
+
+    if (!amount || numericAmount <= 0) {
+      Alert.alert('확인', '금액을 올바르게 입력해 주세요.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      const assetData = {
+        name: name.trim(),
+        type,
+        amount: numericAmount,
+        institution: institution.trim(),
+        memo: memo.trim(),
+      };
+
+      if (isEditMode) {
+        await updateAsset(editAsset.id, assetData);
+      } else {
+        await addAsset(assetData);
+      }
+
+      onSaved?.();
+      onClose?.();
     } catch (error) {
-      console.error('자산 조회 실패:', error.message);
-      Alert.alert('조회 실패', error.message);
+      console.error('자산 저장 실패:', error);
+      Alert.alert(
+        '저장 실패',
+        error.message || '자산 저장 중 오류가 발생했습니다.'
+      );
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
-
-  const changeMonth = (amount) => {
-    setCurrentDate(new Date(year, month + amount, 1));
-  };
-
-  // 전체 자산 합계
-  const totalAssets = assets.reduce(
-    (sum, item) => sum + Number(item.amount),
-    0
-  );
-
-  const balance = income - expense;
-
-  const formatMoney = (amount) =>
-    `${Number(amount).toLocaleString('ko-KR')}원`;
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={onClose}
+          style={styles.closeButton}
+        >
+          <Text style={styles.closeText}>✕</Text>
+        </TouchableOpacity>
+
+        <Text style={styles.headerTitle}>
+          {isEditMode ? '자산 수정' : '자산 추가'}
+        </Text>
+
+        <View style={styles.headerRight} />
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={styles.content}
       >
-        {/* 전체 자산 */}
-        <View style={styles.totalCard}>
-          <Text style={styles.totalLabel}>나의 전체 자산</Text>
-          <Text style={styles.totalAmount}>
-            {formatMoney(totalAssets)}
-          </Text>
-          <Text style={styles.totalDescription}>
-            등록한 모든 자산의 합계입니다.
-          </Text>
-        </View>
+        <Text style={styles.sectionTitle}>어떤 자산인가요?</Text>
 
-        {/* 자산 목록 */}
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>내 자산</Text>
-            <Text style={styles.sectionDescription}>
-              총 {assets.length}개의 자산
-            </Text>
-          </View>
+        <View style={styles.typeGrid}>
+          {ASSET_TYPES.map((item) => {
+            const selected = type === item.id;
 
-          <TouchableOpacity
-            style={styles.addButton}
-            onPress={() => setShowAddModal(true)}
-          >
-            <Text style={styles.addButtonText}>+ 자산 추가</Text>
-          </TouchableOpacity>
-        </View>
-
-        {loading ? (
-          <ActivityIndicator
-            size="large"
-            color={BLUE}
-            style={styles.loader}
-          />
-        ) : assets.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyIcon}>₩</Text>
-            <Text style={styles.emptyTitle}>
-              등록된 자산이 없습니다.
-            </Text>
-            <Text style={styles.emptyDescription}>
-              적금, 예금, 주식 등 보유한 자산을 추가해 보세요.
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.assetList}>
-            {assets.map((item) => (
-              <View key={item.id} style={styles.assetCard}>
-                <View style={styles.assetTop}>
-                  <View style={styles.assetIcon}>
-                    <Text style={styles.assetIconText}>
-                      {item.type === 'savings' ? '🐷' :
-                       item.type === 'deposit' ? '🏦' :
-                       item.type === 'stock' ? '📈' :
-                       item.type === 'pension' ? '🛡' :
-                       item.type === 'cash' ? '💵' : '💰'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.assetInfo}>
-                    <Text style={styles.assetName}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.assetCategory}>
-                      {ASSET_TYPE_LABELS[item.type] || '기타 자산'}
-                      {item.institution
-                        ? ` · ${item.institution}`
-                        : ''}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.assetAmount}>
-                  {formatMoney(item.amount)}
+            return (
+              <TouchableOpacity
+                key={item.id}
+                style={[
+                  styles.typeButton,
+                  selected && styles.typeButtonSelected,
+                ]}
+                onPress={() => setType(item.id)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.typeIcon}>{item.icon}</Text>
+                <Text
+                  style={[
+                    styles.typeLabel,
+                    selected && styles.typeLabelSelected,
+                  ]}
+                >
+                  {item.label}
                 </Text>
-
-                {!!item.memo && (
-                  <Text style={styles.assetMemo}>
-                    {item.memo}
-                  </Text>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {/* 월별 수입 및 지출 */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>월별 수입·지출</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        <View style={styles.monthSelector}>
-          <TouchableOpacity onPress={() => changeMonth(-1)}>
-            <Text style={styles.arrow}>‹</Text>
-          </TouchableOpacity>
+        <Text style={styles.sectionTitle}>자산 정보</Text>
 
-          <Text style={styles.monthText}>
-            {year}년 {month + 1}월
-          </Text>
-
-          <TouchableOpacity onPress={() => changeMonth(1)}>
-            <Text style={styles.arrow}>›</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.balanceCard}>
-          <Text style={styles.cardLabel}>이번 달 수입 - 지출</Text>
-          <Text style={styles.balanceAmount}>
-            {formatMoney(balance)}
-          </Text>
-        </View>
-
-        <View style={styles.summaryContainer}>
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryLabel}>총 수입</Text>
-            <Text style={styles.incomeAmount}>
-              + {formatMoney(income)}
-            </Text>
-          </View>
-
-          <View style={styles.summaryCard}>
-            <Text style={styles.summaryLabel}>총 지출</Text>
-            <Text style={styles.expenseAmount}>
-              - {formatMoney(expense)}
-            </Text>
-          </View>
-        </View>
-      </ScrollView>
-
-      {/* 자산 추가 팝업 */}
-      <Modal
-        visible={showAddModal}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        onRequestClose={() => setShowAddModal(false)}
-      >
-        <AddAssetScreen
-          onClose={() => setShowAddModal(false)}
-          onSaved={() => {
-            loadAssets();
-          }}
+        <Text style={styles.inputLabel}>자산 이름</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="예: 생활비 통장"
+          value={name}
+          onChangeText={setName}
+          maxLength={30}
         />
-      </Modal>
-    </View>
+
+        <Text style={styles.inputLabel}>금융기관 / 보유처</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="예: 국민은행, 삼성증권"
+          value={institution}
+          onChangeText={setInstitution}
+          maxLength={40}
+        />
+
+        <Text style={styles.inputLabel}>현재 금액</Text>
+        <View style={styles.amountInputContainer}>
+          <TextInput
+            style={styles.amountInput}
+            placeholder="금액 입력"
+            value={amount}
+            onChangeText={handleAmountChange}
+            keyboardType="number-pad"
+          />
+          <Text style={styles.wonText}>원</Text>
+        </View>
+
+        <Text style={styles.inputLabel}>메모</Text>
+        <TextInput
+          style={[styles.input, styles.memoInput]}
+          placeholder="추가로 기록할 내용이 있다면 입력해 주세요."
+          value={memo}
+          onChangeText={setMemo}
+          multiline
+          textAlignVertical="top"
+          maxLength={300}
+        />
+
+        <TouchableOpacity
+          style={[
+            styles.saveButton,
+            saving && styles.disabledButton,
+          ]}
+          onPress={handleSave}
+          disabled={saving}
+          activeOpacity={0.8}
+        >
+          {saving ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.saveButtonText}>
+              {isEditMode ? '수정 완료' : '자산 등록'}
+            </Text>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.cancelButton}
+          onPress={onClose}
+          disabled={saving}
+        >
+          <Text style={styles.cancelButtonText}>취소</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F9FC',
+    backgroundColor: '#FFFFFF',
   },
-  scrollContent: {
-    padding: 20,
+  header: {
+    height: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EDF0F5',
+  },
+  closeButton: {
+    width: 35,
+    height: 35,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  closeText: {
+    fontSize: 20,
+    color: '#8994A5',
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#263449',
+  },
+  headerRight: {
+    width: 35,
+  },
+  content: {
+    padding: 22,
     paddingBottom: 35,
   },
-  totalCard: {
-    backgroundColor: BLUE,
-    borderRadius: 20,
-    padding: 25,
-    marginTop: 8,
-    marginBottom: 25,
-  },
-  totalLabel: {
-    color: '#EAF2FF',
-    fontSize: 15,
-    marginBottom: 13,
-  },
-  totalAmount: {
-    color: '#FFFFFF',
-    fontSize: 29,
-    fontWeight: 'bold',
-  },
-  totalDescription: {
-    color: '#DCEAFF',
-    fontSize: 12,
-    marginTop: 12,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-    marginTop: 5,
-  },
   sectionTitle: {
-    fontSize: 19,
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontWeight: '800',
     color: '#263449',
-  },
-  sectionDescription: {
-    color: '#8994A5',
-    fontSize: 12,
-    marginTop: 5,
-  },
-  addButton: {
-    backgroundColor: '#EAF2FF',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  addButtonText: {
-    color: BLUE,
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  assetList: {
-    gap: 10,
-    marginBottom: 25,
-  },
-  assetCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 15,
-    padding: 17,
-  },
-  assetTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  assetIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 13,
-    backgroundColor: '#EAF2FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  assetIconText: {
-    fontSize: 21,
-  },
-  assetInfo: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  assetName: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#263449',
-  },
-  assetCategory: {
-    fontSize: 12,
-    color: '#8994A5',
-    marginTop: 5,
-  },
-  assetAmount: {
-    fontSize: 19,
-    fontWeight: 'bold',
-    color: '#263449',
-    marginTop: 15,
-    textAlign: 'right',
-  },
-  assetMemo: {
-    fontSize: 12,
-    color: '#8994A5',
-    marginTop: 9,
-  },
-  emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 15,
-    padding: 30,
-    alignItems: 'center',
-    marginBottom: 25,
-  },
-  emptyIcon: {
-    fontSize: 38,
-    color: BLUE,
-    marginBottom: 12,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#263449',
-  },
-  emptyDescription: {
-    fontSize: 12,
-    color: '#8994A5',
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  loader: {
-    marginVertical: 35,
-  },
-  monthSelector: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginTop: 10,
     marginBottom: 15,
-    gap: 35,
   },
-  arrow: {
-    fontSize: 32,
+  typeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom: 25,
+  },
+  typeButton: {
+    width: '48%',
+    minHeight: 65,
+    backgroundColor: '#F5F7FB',
+    borderWidth: 1,
+    borderColor: '#E9EEF5',
+    borderRadius: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 13,
+    marginBottom: 10,
+  },
+  typeButtonSelected: {
+    backgroundColor: '#EAF2FF',
+    borderColor: BLUE,
+    borderWidth: 1.5,
+  },
+  typeIcon: {
+    fontSize: 21,
+    marginRight: 9,
+  },
+  typeLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#667085',
+  },
+  typeLabelSelected: {
     color: BLUE,
-    paddingHorizontal: 10,
+    fontWeight: '800',
   },
-  monthText: {
-    fontSize: 18,
+  inputLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#526075',
+    marginBottom: 8,
+    marginTop: 13,
+  },
+  input: {
+    height: 48,
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#E5EAF1',
+    borderRadius: 11,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    color: '#263449',
+  },
+  amountInputContainer: {
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#E5EAF1',
+    borderRadius: 11,
+    paddingHorizontal: 14,
+  },
+  amountInput: {
+    flex: 1,
+    fontSize: 19,
     fontWeight: '700',
     color: '#263449',
   },
-  balanceCard: {
-    backgroundColor: BLUE,
-    borderRadius: 18,
-    padding: 22,
-    marginBottom: 12,
-  },
-  cardLabel: {
-    color: '#EAF2FF',
-    fontSize: 14,
-    marginBottom: 10,
-  },
-  balanceAmount: {
-    color: '#FFFFFF',
-    fontSize: 25,
-    fontWeight: 'bold',
-  },
-  summaryContainer: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  summaryCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 15,
-    padding: 17,
-  },
-  summaryLabel: {
+  wonText: {
+    fontSize: 15,
     color: '#8994A5',
-    fontSize: 13,
-    marginBottom: 10,
+    fontWeight: '600',
   },
-  incomeAmount: {
-    color: BLUE,
-    fontSize: 16,
-    fontWeight: 'bold',
+  memoInput: {
+    height: 90,
+    paddingTop: 13,
   },
-  expenseAmount: {
-    color: '#E05252',
-    fontSize: 16,
-    fontWeight: 'bold',
+  saveButton: {
+    height: 52,
+    backgroundColor: BLUE,
+    borderRadius: 13,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 28,
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  saveButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  cancelButton: {
+    height: 45,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 5,
+  },
+  cancelButtonText: {
+    color: '#8994A5',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
