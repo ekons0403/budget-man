@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import {
   Modal,
@@ -12,7 +11,11 @@ import {
   Dimensions,
 } from 'react-native';
 
-import { getTransactions } from '../services/transactionService';
+import {
+  getTransactions,
+  deleteTransaction,
+} from '../services/transactionService';
+
 import AddTransactionScreen from './AddTransactionScreen';
 
 const BLUE = '#2878E8';
@@ -29,6 +32,11 @@ export default function TransactionDetailModal({
   const [showAddForm, setShowAddForm] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  // 거래 내역 조회
   useEffect(() => {
     if (!visible || !date || showAddForm) return;
 
@@ -66,6 +74,8 @@ export default function TransactionDetailModal({
   useEffect(() => {
     if (!visible) {
       setShowAddForm(false);
+      setDeleteTarget(null);
+      setDeleteError('');
     }
   }, [visible]);
 
@@ -88,10 +98,41 @@ export default function TransactionDetailModal({
     return `${year}년 ${Number(month)}월 ${Number(day)}일`;
   };
 
+  // 거래 등록 후 갱신
   const handleSaved = () => {
     setShowAddForm(false);
     setReloadKey((prev) => prev + 1);
     onTransactionsChanged?.();
+  };
+
+  // 삭제 확인 팝업 열기
+  const openDeleteConfirm = (item) => {
+    setDeleteError('');
+    setDeleteTarget(item);
+  };
+
+  // 거래 삭제
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return;
+
+    try {
+      setDeleting(true);
+      setDeleteError('');
+
+      await deleteTransaction(deleteTarget.id);
+
+      setTransactions((prev) =>
+        prev.filter((item) => item.id !== deleteTarget.id)
+      );
+
+      setDeleteTarget(null);
+      onTransactionsChanged?.();
+    } catch (error) {
+      console.error('거래 삭제 실패:', error.message);
+      setDeleteError(error.message || '거래 삭제에 실패했습니다.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -101,7 +142,9 @@ export default function TransactionDetailModal({
       animationType="fade"
       statusBarTranslucent
       onRequestClose={() => {
-        if (showAddForm) {
+        if (deleteTarget) {
+          setDeleteTarget(null);
+        } else if (showAddForm) {
           setShowAddForm(false);
         } else {
           onClose();
@@ -111,7 +154,9 @@ export default function TransactionDetailModal({
       <View style={styles.overlay}>
         <TouchableWithoutFeedback
           onPress={() => {
-            if (showAddForm) {
+            if (deleteTarget) {
+              setDeleteTarget(null);
+            } else if (showAddForm) {
               setShowAddForm(false);
             } else {
               onClose();
@@ -150,6 +195,7 @@ export default function TransactionDetailModal({
                 </TouchableOpacity>
               </View>
 
+              {/* 수입 / 지출 합계 */}
               <View style={styles.summaryContainer}>
                 <View style={styles.summaryItem}>
                   <Text style={styles.summaryLabel}>수입</Text>
@@ -233,17 +279,28 @@ export default function TransactionDetailModal({
                           </View>
                         </View>
 
-                        <Text
-                          style={[
-                            styles.transactionAmount,
-                            isIncome
-                              ? styles.incomeAmount
-                              : styles.expenseAmount,
-                          ]}
-                        >
-                          {isIncome ? '+' : '-'}
-                          {formatAmount(item.amount)}
-                        </Text>
+                        <View style={styles.transactionRight}>
+                          <Text
+                            style={[
+                              styles.transactionAmount,
+                              isIncome
+                                ? styles.incomeAmount
+                                : styles.expenseAmount,
+                            ]}
+                          >
+                            {isIncome ? '+' : '-'}
+                            {formatAmount(item.amount)}
+                          </Text>
+
+                          <TouchableOpacity
+                            style={styles.deleteButton}
+                            onPress={() => openDeleteConfirm(item)}
+                          >
+                            <Text style={styles.deleteButtonText}>
+                              삭제
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     );
                   })}
@@ -261,6 +318,81 @@ export default function TransactionDetailModal({
             </View>
           )}
         </View>
+
+        {/* 삭제 확인 팝업 */}
+        {deleteTarget && (
+          <View style={styles.confirmOverlay}>
+            <TouchableWithoutFeedback
+              onPress={() => {
+                if (!deleting) {
+                  setDeleteTarget(null);
+                }
+              }}
+            >
+              <View style={styles.confirmBackground} />
+            </TouchableWithoutFeedback>
+
+            <View style={styles.confirmBox}>
+              <Text style={styles.confirmTitle}>
+                거래 내역 삭제
+              </Text>
+
+              <Text style={styles.confirmMessage}>
+                이 거래 내역을 삭제하시겠습니까?
+              </Text>
+
+              <View style={styles.confirmItem}>
+                <Text style={styles.confirmCategory}>
+                  {deleteTarget.category}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.confirmAmount,
+                    deleteTarget.type === 'income'
+                      ? styles.incomeAmount
+                      : styles.expenseAmount,
+                  ]}
+                >
+                  {deleteTarget.type === 'income' ? '+' : '-'}
+                  {formatAmount(deleteTarget.amount)}
+                </Text>
+              </View>
+
+              {!!deleteError && (
+                <Text style={styles.deleteError}>
+                  {deleteError}
+                </Text>
+              )}
+
+              <View style={styles.confirmButtons}>
+                <TouchableOpacity
+                  style={styles.cancelButton}
+                  disabled={deleting}
+                  onPress={() => setDeleteTarget(null)}
+                >
+                  <Text style={styles.cancelButtonText}>
+                    취소
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.confirmDeleteButton}
+                  disabled={deleting}
+                  onPress={handleDelete}
+                >
+                  {deleting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.confirmDeleteText}>
+                      삭제하기
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -410,10 +542,25 @@ const styles = StyleSheet.create({
     color: '#8994A5',
     marginTop: 4,
   },
+  transactionRight: {
+    alignItems: 'flex-end',
+    marginLeft: 8,
+  },
   transactionAmount: {
     fontSize: 13,
     fontWeight: 'bold',
-    marginLeft: 8,
+  },
+  deleteButton: {
+    marginTop: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: '#FDECEC',
+  },
+  deleteButtonText: {
+    color: '#DC2626',
+    fontSize: 12,
+    fontWeight: '600',
   },
   emptyContainer: {
     minHeight: 130,
@@ -441,5 +588,89 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 15,
+  },
+  confirmOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    zIndex: 10,
+  },
+  confirmBackground: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  confirmBox: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 22,
+    elevation: 25,
+  },
+  confirmTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#263449',
+    textAlign: 'center',
+  },
+  confirmMessage: {
+    fontSize: 13,
+    color: '#8994A5',
+    textAlign: 'center',
+    marginTop: 10,
+    marginBottom: 18,
+  },
+  confirmItem: {
+    backgroundColor: '#F6F8FC',
+    borderRadius: 12,
+    padding: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  confirmCategory: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#263449',
+  },
+  confirmAmount: {
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  deleteError: {
+    color: '#DC2626',
+    fontSize: 12,
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  confirmButtons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  cancelButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#F1F4F8',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cancelButtonText: {
+    color: '#526174',
+    fontWeight: '600',
+  },
+  confirmDeleteButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  confirmDeleteText: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
   },
 });
