@@ -90,3 +90,32 @@ export const getTransactionsByMonth = async (year, month) => {
 
   return data;
 };
+
+// 거래 내역 삭제
+export const deleteTransaction = async (id) => {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError) throw userError;
+  if (!user) throw new Error('로그인이 필요합니다.');
+
+  const { data, error } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`거래 내역 삭제 실패: ${error.message}`);
+  }
+
+  if (!data) {
+    throw new Error('삭제할 거래 내역을 찾을 수 없습니다.');
+  }
+
+  return true;
+};
