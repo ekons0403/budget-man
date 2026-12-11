@@ -1,5 +1,4 @@
-
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -8,13 +7,19 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 
-import { addTransaction } from '../services/transactionService';
+import {
+  addTransaction,
+  getCategories,
+  addCategory,
+  deleteCategory,
+} from '../services/transactionService';
 
 const BLUE = '#2878E8';
 
-const CATEGORIES = {
+const DEFAULT_CATEGORIES = {
   income: ['월급', '용돈', '이자', '부수입', '기타'],
   expense: ['식비', '카페', '교통', '쇼핑', '생활', '주거', '의료', '문화', '기타'],
 };
@@ -38,17 +43,93 @@ export default function AddTransactionScreen({
   const [category, setCategory] = useState('');
   const [memo, setMemo] = useState('');
 
-  // 선택한 날짜 자동 적용
   const [transactionDate] = useState(initialDate || getToday());
 
-  const [loading, setLoading] = useState(false);
+  const [customCategories, setCustomCategories] = useState([]);
+  const [categoryLoading, setCategoryLoading] = useState(false);
+
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categorySaving, setCategorySaving] = useState(false);
+
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const loadCategories = async (currentType = type) => {
+    setCategoryLoading(true);
+
+    try {
+      const data = await getCategories(currentType);
+      setCustomCategories(data || []);
+    } catch (error) {
+      console.error('카테고리 조회 오류:', error);
+      setMessage(error.message || '카테고리를 불러오지 못했습니다.');
+      setMessageType('error');
+    } finally {
+      setCategoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadCategories(type);
+  }, [type]);
 
   const handleTypeChange = (nextType) => {
     setType(nextType);
     setCategory('');
     setMessage('');
+  };
+
+  const handleAddCategory = async () => {
+    const name = newCategoryName.trim();
+
+    if (!name) {
+      setMessage('카테고리 이름을 입력해 주세요.');
+      setMessageType('error');
+      return;
+    }
+
+    setCategorySaving(true);
+    setMessage('');
+
+    try {
+      const savedCategory = await addCategory({
+        type,
+        name,
+      });
+
+      setCustomCategories((previous) => [
+        ...previous,
+        savedCategory,
+      ]);
+
+      setCategory(savedCategory.name);
+      setNewCategoryName('');
+      setShowCategoryModal(false);
+    } catch (error) {
+      setMessage(error.message || '카테고리 추가에 실패했습니다.');
+      setMessageType('error');
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const handleDeleteCategory = async (item) => {
+    try {
+      await deleteCategory(item.id);
+
+      setCustomCategories((previous) =>
+        previous.filter((categoryItem) => categoryItem.id !== item.id)
+      );
+
+      if (category === item.name) {
+        setCategory('');
+      }
+    } catch (error) {
+      setMessage(error.message || '카테고리 삭제에 실패했습니다.');
+      setMessageType('error');
+    }
   };
 
   const handleSave = async () => {
@@ -88,13 +169,17 @@ export default function AddTransactionScreen({
       onSaved?.();
     } catch (error) {
       console.error('거래 내역 저장 오류:', error);
-
       setMessage(error.message || '저장 중 오류가 발생했습니다.');
       setMessageType('error');
     } finally {
       setLoading(false);
     }
   };
+
+  const allCategories = [
+    ...DEFAULT_CATEGORIES[type],
+    ...customCategories.map((item) => item.name),
+  ];
 
   return (
     <ScrollView
@@ -164,29 +249,52 @@ export default function AddTransactionScreen({
         <Text style={styles.wonText}>원</Text>
       </View>
 
-      <Text style={styles.sectionTitle}>카테고리</Text>
+      <View style={styles.categoryHeader}>
+        <Text style={styles.sectionTitle}>카테고리</Text>
 
-      <View style={styles.categoryContainer}>
-        {CATEGORIES[type].map((item) => (
-          <TouchableOpacity
-            key={item}
-            style={[
-              styles.categoryButton,
-              category === item && styles.categoryActive,
-            ]}
-            onPress={() => setCategory(item)}
-          >
-            <Text
-              style={[
-                styles.categoryText,
-                category === item && styles.categoryActiveText,
-              ]}
-            >
-              {item}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        <TouchableOpacity
+          onPress={() => setShowCategoryModal(true)}
+          style={styles.manageButton}
+        >
+          <Text style={styles.manageButtonText}>카테고리 관리</Text>
+        </TouchableOpacity>
       </View>
+
+      {categoryLoading ? (
+        <ActivityIndicator color={BLUE} style={styles.categoryLoader} />
+      ) : (
+        <View style={styles.categoryContainer}>
+          {allCategories.map((item, index) => (
+            <TouchableOpacity
+              key={`${item}-${index}`}
+              style={[
+                styles.categoryButton,
+                category === item && styles.categoryActive,
+              ]}
+              onPress={() => setCategory(item)}
+            >
+              <Text
+                style={[
+                  styles.categoryText,
+                  category === item && styles.categoryActiveText,
+                ]}
+              >
+                {item}
+              </Text>
+            </TouchableOpacity>
+          ))}
+
+          <TouchableOpacity
+            style={styles.addCategoryButton}
+            onPress={() => {
+              setNewCategoryName('');
+              setShowCategoryModal(true);
+            }}
+          >
+            <Text style={styles.addCategoryText}>＋ 추가</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <Text style={styles.sectionTitle}>메모</Text>
 
@@ -235,6 +343,79 @@ export default function AddTransactionScreen({
           <Text style={styles.saveButtonText}>저장하기</Text>
         )}
       </TouchableOpacity>
+
+      <Modal
+        visible={showCategoryModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCategoryModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>카테고리 관리</Text>
+
+            <Text style={styles.modalDescription}>
+              {type === 'income' ? '수입' : '지출'} 카테고리를 추가하거나 삭제할 수 있어요.
+            </Text>
+
+            <View style={styles.newCategoryRow}>
+              <TextInput
+                style={styles.newCategoryInput}
+                value={newCategoryName}
+                onChangeText={setNewCategoryName}
+                placeholder="새 카테고리 이름"
+                maxLength={20}
+              />
+
+              <TouchableOpacity
+                style={styles.modalAddButton}
+                onPress={handleAddCategory}
+                disabled={categorySaving}
+              >
+                {categorySaving ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.modalAddText}>추가</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.customTitle}>내가 추가한 카테고리</Text>
+
+            <ScrollView style={styles.customCategoryList}>
+              {customCategories.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  추가한 카테고리가 없습니다.
+                </Text>
+              ) : (
+                customCategories.map((item) => (
+                  <View key={item.id} style={styles.customCategoryRow}>
+                    <Text style={styles.customCategoryName}>
+                      {item.name}
+                    </Text>
+
+                    <TouchableOpacity
+                      onPress={() => handleDeleteCategory(item)}
+                    >
+                      <Text style={styles.deleteCategoryText}>삭제</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={styles.modalCloseButton}
+              onPress={() => {
+                setShowCategoryModal(false);
+                setMessage('');
+              }}
+            >
+              <Text style={styles.modalCloseText}>닫기</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -324,6 +505,22 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: '#8994A5',
   },
+  categoryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  manageButton: {
+    marginBottom: 12,
+  },
+  manageButtonText: {
+    fontSize: 13,
+    color: BLUE,
+    fontWeight: '600',
+  },
+  categoryLoader: {
+    marginVertical: 20,
+  },
   categoryContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -346,6 +543,19 @@ const styles = StyleSheet.create({
     color: '#526174',
   },
   categoryActiveText: {
+    color: BLUE,
+    fontWeight: '600',
+  },
+  addCategoryButton: {
+    paddingHorizontal: 17,
+    paddingVertical: 11,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: BLUE,
+    borderStyle: 'dashed',
+  },
+  addCategoryText: {
+    fontSize: 14,
     color: BLUE,
     fontWeight: '600',
   },
@@ -401,5 +611,99 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 22,
+  },
+  modalContent: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '80%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 22,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: 'bold',
+    color: '#263449',
+  },
+  modalDescription: {
+    fontSize: 13,
+    color: '#8994A5',
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  newCategoryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  newCategoryInput: {
+    flex: 1,
+    height: 46,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    color: '#263449',
+  },
+  modalAddButton: {
+    width: 64,
+    backgroundColor: BLUE,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalAddText: {
+    color: '#FFFFFF',
+    fontWeight: 'bold',
+  },
+  customTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#263449',
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  customCategoryList: {
+    maxHeight: 180,
+  },
+  customCategoryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F2F5',
+  },
+  customCategoryName: {
+    fontSize: 14,
+    color: '#526174',
+  },
+  deleteCategoryText: {
+    color: '#D83C48',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  emptyText: {
+    color: '#A0A8B5',
+    fontSize: 13,
+    paddingVertical: 15,
+  },
+  modalCloseButton: {
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: '#F2F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 18,
+  },
+  modalCloseText: {
+    color: '#526174',
+    fontWeight: '600',
   },
 });
