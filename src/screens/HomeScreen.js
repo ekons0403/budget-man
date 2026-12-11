@@ -10,6 +10,7 @@ import {
 import Calendar from '../components/Calendar';
 import TransactionDetailModal from './TransactionDetailModal';
 import AssetsScreen from './AssetsScreen';
+import MonthlyStatisticsScreen from './MonthlyStatisticsScreen';
 
 const BLUE = '#2878E8';
 
@@ -47,16 +48,7 @@ export default function HomeScreen({ onLogout }) {
     }
 
     if (selectedTab === 'statistics') {
-      return (
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyIcon}>◔</Text>
-          <Text style={styles.emptyTitle}>월별 통계</Text>
-          <Text style={styles.emptyDescription}>
-            이번 달 지출 항목별 비중과 통계를 확인할 수 있습니다.
-          </Text>
-          <Text style={styles.comingSoon}>통계 화면 준비 중입니다.</Text>
-        </View>
-      );
+      return <MonthlyStatisticsScreen />;
     }
 
     if (selectedTab === 'assets') {
