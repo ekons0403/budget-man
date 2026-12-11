@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import {
   View,
@@ -16,6 +15,7 @@ const BLUE = '#2878E8';
 
 const TABS = [
   { id: 'calendar', icon: '▦', label: '달력' },
+  { id: 'statistics', icon: '◔', label: '월별 통계' },
   { id: 'assets', icon: '₩', label: '나의 자산' },
   { id: 'settings', icon: '⚙', label: '환경설정' },
 ];
@@ -28,6 +28,7 @@ export default function HomeScreen({ onLogout }) {
 
   const getSubtitle = () => {
     if (selectedTab === 'calendar') return '나의 가계부';
+    if (selectedTab === 'statistics') return '월별 통계';
     if (selectedTab === 'assets') return '나의 자산';
     return '앱 환경설정';
   };
@@ -42,6 +43,19 @@ export default function HomeScreen({ onLogout }) {
             setShowDetailModal(true);
           }}
         />
+      );
+    }
+
+    if (selectedTab === 'statistics') {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyIcon}>◔</Text>
+          <Text style={styles.emptyTitle}>월별 통계</Text>
+          <Text style={styles.emptyDescription}>
+            이번 달 지출 항목별 비중과 통계를 확인할 수 있습니다.
+          </Text>
+          <Text style={styles.comingSoon}>통계 화면 준비 중입니다.</Text>
+        </View>
       );
     }
 
@@ -191,7 +205,7 @@ const styles = StyleSheet.create({
     color: '#8994A5',
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#8994A5',
     fontWeight: '500',
   },
