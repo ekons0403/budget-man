@@ -15,6 +15,7 @@ import {
   getCategories,
   addCategory,
   deleteCategory,
+  addRecurringRule,
 } from '../services/transactionService';
 
 const BLUE = '#2878E8';
@@ -23,6 +24,13 @@ const DEFAULT_CATEGORIES = {
   income: ['월급', '용돈', '이자', '부수입', '기타'],
   expense: ['식비', '카페', '교통', '쇼핑', '생활', '주거', '의료', '문화', '기타'],
 };
+
+const FREQUENCIES = [
+  { label: '매일', value: 'daily' },
+  { label: '매주', value: 'weekly' },
+  { label: '매월', value: 'monthly' },
+  { label: '설정한 날마다', value: 'interval' },
+];
 
 const getToday = () => {
   const today = new Date();
@@ -51,6 +59,13 @@ export default function AddTransactionScreen({
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [categorySaving, setCategorySaving] = useState(false);
+
+  // 반복 설정
+  const [repeatEnabled, setRepeatEnabled] = useState(false);
+  const [frequency, setFrequency] = useState('monthly');
+  const [intervalValue, setIntervalValue] = useState('1');
+  const [hasEndDate, setHasEndDate] = useState(false);
+  const [endDate, setEndDate] = useState('');
 
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
@@ -132,6 +147,19 @@ export default function AddTransactionScreen({
     }
   };
 
+  const isValidDate = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return false;
+    }
+
+    const date = new Date(`${value}T00:00:00`);
+
+    return (
+      !Number.isNaN(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value
+    );
+  };
+
   const handleSave = async () => {
     const numericAmount = Number(amount.replace(/,/g, ''));
 
@@ -147,28 +175,81 @@ export default function AddTransactionScreen({
       return;
     }
 
+    if (
+      repeatEnabled &&
+      frequency === 'interval' &&
+      (!Number.isInteger(Number(intervalValue)) ||
+        Number(intervalValue) < 1)
+    ) {
+      setMessage('반복 간격은 1 이상의 숫자로 입력해 주세요.');
+      setMessageType('error');
+      return;
+    }
+
+    if (repeatEnabled && hasEndDate) {
+      if (!isValidDate(endDate)) {
+        setMessage('종료일을 YYYY-MM-DD 형식으로 입력해 주세요.');
+        setMessageType('error');
+        return;
+      }
+
+      if (endDate < transactionDate) {
+        setMessage('종료일은 시작일보다 빠를 수 없습니다.');
+        setMessageType('error');
+        return;
+      }
+    }
+
     setLoading(true);
     setMessage('');
 
     try {
+      let recurringRuleId = null;
+
+      // 반복 규칙 먼저 등록
+      if (repeatEnabled) {
+        const rule = await addRecurringRule({
+          type,
+          amount: numericAmount,
+          category,
+          memo: memo.trim(),
+          startDate: transactionDate,
+          frequency,
+          intervalValue:
+            frequency === 'interval'
+              ? Number(intervalValue)
+              : 1,
+          endDate: hasEndDate ? endDate : null,
+        });
+
+        recurringRuleId = rule.id;
+      }
+
+      // 첫 번째 거래 등록
       const savedData = await addTransaction({
         type,
         amount: numericAmount,
         category,
         memo: memo.trim(),
         transactionDate,
+        recurringRuleId,
       });
 
       if (!savedData) {
         throw new Error('저장 결과를 확인할 수 없습니다.');
       }
 
-      setMessage('저장되었습니다!');
+      setMessage(
+        repeatEnabled
+          ? '반복 규칙과 첫 번째 내역이 저장되었습니다!'
+          : '저장되었습니다!'
+      );
       setMessageType('success');
 
       onSaved?.();
     } catch (error) {
       console.error('거래 내역 저장 오류:', error);
+
       setMessage(error.message || '저장 중 오류가 발생했습니다.');
       setMessageType('error');
     } finally {
@@ -296,6 +377,121 @@ export default function AddTransactionScreen({
         </View>
       )}
 
+      {/* 반복 설정 */}
+      <View style={styles.repeatHeader}>
+        <View>
+          <Text style={styles.sectionTitle}>반복 설정</Text>
+          <Text style={styles.repeatDescription}>
+            정기적으로 발생하는 내역을 자동으로 관리해요.
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={[
+            styles.repeatToggle,
+            repeatEnabled && styles.repeatToggleActive,
+          ]}
+          onPress={() => setRepeatEnabled((previous) => !previous)}
+          disabled={loading}
+        >
+          <Text
+            style={[
+              styles.repeatToggleText,
+              repeatEnabled && styles.repeatToggleTextActive,
+            ]}
+          >
+            {repeatEnabled ? '사용 중' : '사용 안 함'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {repeatEnabled && (
+        <View style={styles.repeatBox}>
+          <Text style={styles.repeatLabel}>반복 주기</Text>
+
+          <View style={styles.frequencyContainer}>
+            {FREQUENCIES.map((item) => (
+              <TouchableOpacity
+                key={item.value}
+                style={[
+                  styles.frequencyButton,
+                  frequency === item.value && styles.frequencyActive,
+                ]}
+                onPress={() => setFrequency(item.value)}
+              >
+                <Text
+                  style={[
+                    styles.frequencyText,
+                    frequency === item.value && styles.frequencyActiveText,
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {frequency === 'interval' && (
+            <View style={styles.intervalRow}>
+              <Text style={styles.repeatLabel}>반복 간격</Text>
+
+              <TextInput
+                style={styles.intervalInput}
+                value={intervalValue}
+                onChangeText={(value) =>
+                  setIntervalValue(value.replace(/[^0-9]/g, ''))
+                }
+                keyboardType="numeric"
+                maxLength={4}
+              />
+
+              <Text style={styles.intervalUnit}>일마다</Text>
+            </View>
+          )}
+
+          <View style={styles.repeatStartRow}>
+            <Text style={styles.repeatLabel}>반복 시작일</Text>
+            <Text style={styles.repeatDate}>{transactionDate}</Text>
+          </View>
+
+          <View style={styles.endDateHeader}>
+            <Text style={styles.repeatLabel}>반복 종료일</Text>
+
+            <TouchableOpacity
+              style={[
+                styles.endDateToggle,
+                hasEndDate && styles.endDateToggleActive,
+              ]}
+              onPress={() => setHasEndDate((previous) => !previous)}
+            >
+              <Text
+                style={[
+                  styles.endDateToggleText,
+                  hasEndDate && styles.endDateToggleTextActive,
+                ]}
+              >
+                {hasEndDate ? '종료일 지정' : '종료일 없음'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {hasEndDate && (
+            <TextInput
+              style={styles.endDateInput}
+              value={endDate}
+              onChangeText={setEndDate}
+              placeholder="YYYY-MM-DD (예: 2027-12-31)"
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+          )}
+
+          <Text style={styles.repeatNotice}>
+            첫 번째 내역은 시작일에 등록됩니다.
+          </Text>
+        </View>
+      )}
+
       <Text style={styles.sectionTitle}>메모</Text>
 
       <TextInput
@@ -344,6 +540,7 @@ export default function AddTransactionScreen({
         )}
       </TouchableOpacity>
 
+      {/* 카테고리 관리 팝업 */}
       <Modal
         visible={showCategoryModal}
         transparent
@@ -558,6 +755,145 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: BLUE,
     fontWeight: '600',
+  },
+  repeatHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  repeatDescription: {
+    color: '#8994A5',
+    fontSize: 12,
+    marginTop: -6,
+    marginBottom: 12,
+  },
+  repeatToggle: {
+    backgroundColor: '#F2F5F9',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  repeatToggleActive: {
+    backgroundColor: '#EAF2FF',
+  },
+  repeatToggleText: {
+    fontSize: 12,
+    color: '#8994A5',
+    fontWeight: '600',
+  },
+  repeatToggleTextActive: {
+    color: BLUE,
+  },
+  repeatBox: {
+    backgroundColor: '#F7F9FC',
+    borderRadius: 14,
+    padding: 15,
+    marginBottom: 22,
+  },
+  repeatLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#526174',
+  },
+  frequencyContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+    marginBottom: 18,
+  },
+  frequencyButton: {
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 9,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  frequencyActive: {
+    backgroundColor: '#EAF2FF',
+    borderColor: BLUE,
+  },
+  frequencyText: {
+    fontSize: 13,
+    color: '#526174',
+  },
+  frequencyActiveText: {
+    color: BLUE,
+    fontWeight: '600',
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 18,
+    gap: 10,
+  },
+  intervalInput: {
+    width: 65,
+    height: 40,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    textAlign: 'center',
+    color: '#263449',
+  },
+  intervalUnit: {
+    fontSize: 13,
+    color: '#526174',
+  },
+  repeatStartRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  repeatDate: {
+    color: '#263449',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  endDateHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  endDateToggle: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  endDateToggleActive: {
+    backgroundColor: '#EAF2FF',
+    borderColor: BLUE,
+  },
+  endDateToggleText: {
+    fontSize: 12,
+    color: '#8994A5',
+  },
+  endDateToggleTextActive: {
+    color: BLUE,
+    fontWeight: '600',
+  },
+  endDateInput: {
+    height: 45,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    marginTop: 12,
+    color: '#263449',
+  },
+  repeatNotice: {
+    fontSize: 11,
+    color: '#8994A5',
+    marginTop: 14,
   },
   input: {
     width: '100%',
